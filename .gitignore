@@ -1,0 +1,19 @@
+# Local APK inputs and downloaded tool archives
+/incoming-apks/*.apk
+/tools/*.zip
+/logs/
+/projects/*/*/original.apk
+
+# Generated output and local signing materials
+/projects/*/*/jadx/
+/projects/*/*/jadx-*/
+/projects/*/*/jadx-cache/
+/projects/*/*/jadx-config/
+/projects/*/*/apktool/build/
+/projects/*/*/build/
+/projects/*/*/dist/
+/projects/*/*/signing/
+/projects/*/*/archive/
+/projects/*/*/logs/
+/projects/.import-*/
+/projects/.input-*.apk
