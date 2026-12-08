@@ -1,10 +1,14 @@
 # Local APK inputs and downloaded tool archives
+/.venv/
+/.vscode/
 /incoming-apks/*.apk
 /tools/*.zip
 /logs/
 /projects/*/*/original.apk
+/projects/*/*/project.json
 
 # Generated output and local signing materials
+/projects/*/*/apktool/
 /projects/*/*/jadx/
 /projects/*/*/jadx-*/
 /projects/*/*/jadx-cache/
@@ -13,7 +17,9 @@
 /projects/*/*/build/
 /projects/*/*/dist/
 /projects/*/*/signing/
-/projects/*/*/archive/
 /projects/*/*/logs/
 /projects/.import-*/
 /projects/.input-*.apk
+
+# Locally generated APK analysis archives
+/docs/apk-analysis/

@@ -15,10 +15,13 @@ apk-reverse-engineering/
 │  ├─ build/                      中间产物
 │  ├─ dist/                       构建结果
 │  └─ logs/                       操作日志
+├─ docs/apk-analysis/             与反编译源码分离的分析文档和图片归档
 ├─ scripts/
 ├─ logs/                         导入失败日志
 └─ tools/                        随项目提交的反编译工具
 ```
+
+APK 分析文档统一放在 `docs/apk-analysis/<package>/<versionCode>-<hash8>/`，不放入 `projects/` 源码工程目录；流程图片归档在版本目录的 `images/` 下。该目录已加入 `.gitignore`，作为本机分析归档，不随仓库提交。
 
 ## 环境配置
 
@@ -43,6 +46,17 @@ apk-reverse-engineering/
 
 默认扫描 `incoming-apks/` 顶层的 `.apk`；可用 `-ApkDirectory 'D:\my-apks'` 指定其他目录。导入日志在工程的 `logs/import.log`，失败日志在根目录 `logs/failed-imports/`。JADX 部分成功时，`project.json` 中的 `jadxStatus` 为 `partial`。
 
+JADX 默认使用 `debug` 级别，完整输出保存在工程的 `logs/jadx.log`，终端只显示阶段摘要。调低日志量可传入 `-JadxLogLevel info` 等级别；重新运行单独反编译时也可使用同名参数。DEBUG 日志可能较大，并带来少量额外写盘开销。
+
+只需要 smali/资源时跳过耗时较长的 JADX 阶段；只需要 Java 阅读结果时跳过 Apktool 解码：
+
+```powershell
+.\scripts\import-apks.ps1 -SkipJadx
+.\scripts\import-apks.ps1 -SkipApktool
+```
+
+跳过的阶段会在 `project.json` 中标记为 `skipped`。跳过 Apktool 的工程不能直接用 `build.ps1` 构建；需要构建时请按默认方式重新导入或补做 Apktool 解码。
+
 ## 修改与构建
 
 修改 `apktool/` 中的 smali 或资源，并在 `changes/` 记录改动：
@@ -59,7 +73,7 @@ apk-reverse-engineering/
 .\scripts\decompile-jadx.ps1 -Project '<package>/<versionCode>-<hash8>'
 ```
 
-默认输出到 `jadx-fresh/`，可用 `-OutputName` 指定其他目录。此脚本处理单个 APK，不组合 split APK。
+默认输出到 `jadx-fresh/`，可用 `-OutputName` 指定其他目录。详细运行输出追加到工程的 `logs/jadx.log`。此脚本处理单个 APK，不组合 split APK。
 
 ## 清理中间产物
 

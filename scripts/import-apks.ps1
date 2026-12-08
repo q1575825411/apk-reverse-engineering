@@ -1,11 +1,17 @@
 param(
     [string]$ApkDirectory,
-    [string]$SdkPath
+    [string]$SdkPath,
+    [switch]$SkipJadx,
+    [switch]$SkipApktool,
+    [ValidateSet('quiet','progress','error','warn','info','debug')]
+    [string]$JadxLogLevel = 'debug'
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
-if (-not (Get-Command java -ErrorAction SilentlyContinue)) { throw 'Java 17 or newer is required on PATH.' }
+if (-not ($SkipJadx -and $SkipApktool) -and -not (Get-Command java -ErrorAction SilentlyContinue)) {
+    throw 'Java 17 or newer is required on PATH.'
+}
 $tools = Get-AndroidTools -SdkPath $SdkPath
 if (-not $ApkDirectory) { $ApkDirectory = Join-Path $script:Root 'incoming-apks' }
 $ApkDirectory = (Resolve-Path -LiteralPath $ApkDirectory).Path
@@ -21,6 +27,7 @@ try {
     $jadx = Join-Path $mapping.Root 'tools\jadx\lib\jadx-1.5.6-all.jar'
     foreach ($file in $files) {
         $stage = $null
+        $jadxLog = $null
         $shortInput = Join-Path (Join-Path $mapping.Root 'projects') ('.input-' + [guid]::NewGuid().ToString('N') + '.apk')
         try {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -58,28 +65,44 @@ try {
             New-Item -ItemType Directory -Path (Split-Path -Path $importLog -Parent) | Out-Null
             Add-Content -LiteralPath $importLog -Value "Source: $($file.Name)`r`nSHA-256: $hash`r`nProject: $projectId" -Encoding UTF8
             Copy-Item -LiteralPath $shortInput -Destination (Join-Path $stage 'original.apk')
-            $decodeCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-jar',$apktool,'decode',(Join-Path $shortStage 'original.apk'),'-o',(Join-Path $shortStage 'apktool')) -LogPath $importLog -Step 'Apktool decode'
-            if ($decodeCode -ne 0) { throw 'Apktool decode failed.' }
-            $savedConfigDir = $env:JADX_CONFIG_DIR
-            $savedCacheDir = $env:JADX_CACHE_DIR
-            try {
-                $env:JADX_CONFIG_DIR = Join-Path $shortStage 'jadx-config'
-                $env:JADX_CACHE_DIR = Join-Path $shortStage 'jadx-cache'
-                New-Item -ItemType Directory -Path $env:JADX_CONFIG_DIR,$env:JADX_CACHE_DIR | Out-Null
-                $jadxExitCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-cp',$jadx,'jadx.cli.JadxCLI','-d',(Join-Path $shortStage 'jadx'),(Join-Path $shortStage 'original.apk')) -LogPath $importLog -Step 'JADX decompile'
+            $apktoolStatus = 'skipped'
+            if (-not $SkipApktool) {
+                $decodeCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-jar',$apktool,'decode',(Join-Path $shortStage 'original.apk'),'-o',(Join-Path $shortStage 'apktool')) -LogPath $importLog -Step 'Apktool decode'
+                if ($decodeCode -ne 0) { throw 'Apktool decode failed.' }
+                $apktoolStatus = 'complete'
             }
-            finally {
-                $env:JADX_CONFIG_DIR = $savedConfigDir
-                $env:JADX_CACHE_DIR = $savedCacheDir
+            else {
+                Add-Content -LiteralPath $importLog -Value 'Apktool decode skipped.' -Encoding UTF8
             }
-            if (-not (Test-Path -LiteralPath (Join-Path $stage 'jadx\sources'))) {
-                throw 'JADX produced no Java source directory.'
+
+            $jadxStatus = 'skipped'
+            if (-not $SkipJadx) {
+                $savedConfigDir = $env:JADX_CONFIG_DIR
+                $savedCacheDir = $env:JADX_CACHE_DIR
+                try {
+                    $env:JADX_CONFIG_DIR = Join-Path $shortStage 'jadx-config'
+                    $env:JADX_CACHE_DIR = Join-Path $shortStage 'jadx-cache'
+                    New-Item -ItemType Directory -Path $env:JADX_CONFIG_DIR,$env:JADX_CACHE_DIR | Out-Null
+                    $jadxLog = Join-Path $shortStage 'logs\jadx.log'
+                    $jadxExitCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-cp',$jadx,'jadx.cli.JadxCLI','--log-level',$JadxLogLevel,'-d',(Join-Path $shortStage 'jadx'),(Join-Path $shortStage 'original.apk')) -LogPath $jadxLog -Step "JADX decompile ($JadxLogLevel)" -Quiet
+                }
+                finally {
+                    $env:JADX_CONFIG_DIR = $savedConfigDir
+                    $env:JADX_CACHE_DIR = $savedCacheDir
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path $stage 'jadx\sources'))) {
+                    throw 'JADX produced no Java source directory.'
+                }
+                $jadxStatus = if ($jadxExitCode -eq 0) { 'complete' } else { 'partial' }
+                if ($jadxStatus -eq 'partial') {
+                    Write-Warning "$($file.Name): JADX reported errors; generated Java was kept. Use apktool/smali for edits."
+                }
             }
-            $jadxStatus = if ($jadxExitCode -eq 0) { 'complete' } else { 'partial' }
-            if ($jadxStatus -eq 'partial') {
-                Write-Warning "$($file.Name): JADX reported errors; generated Java was kept. Use apktool/smali for edits."
+            else {
+                Add-Content -LiteralPath $importLog -Value 'JADX decompile skipped.' -Encoding UTF8
             }
-            Add-Content -LiteralPath $importLog -Value "JADX status: $jadxStatus" -Encoding UTF8
+            if ($jadxLog) { Add-Content -LiteralPath $importLog -Value 'JADX diagnostics: logs/jadx.log' -Encoding UTF8 }
+            Add-Content -LiteralPath $importLog -Value "Apktool status: $apktoolStatus`r`nJADX status: $jadxStatus" -Encoding UTF8
             foreach ($folder in @('changes','build','dist','signing')) {
                 New-Item -ItemType Directory -Path (Join-Path $stage $folder) | Out-Null
             }
@@ -89,6 +112,7 @@ try {
                 versionName = $versionName
                 sha256 = $hash
                 sourceFile = $file.Name
+                apktoolStatus = $apktoolStatus
                 jadxStatus = $jadxStatus
             } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'project.json') -Encoding UTF8
             '# Changes' | Set-Content -LiteralPath (Join-Path $stage 'changes\README.md') -Encoding UTF8
@@ -103,6 +127,9 @@ try {
             $failureLog = Join-Path $failureDir ("$((Get-Date).ToString('yyyyMMdd-HHmmss'))-$([guid]::NewGuid().ToString('N').Substring(0,8)).log")
             if ($stage -and $importLog -and (Test-Path -LiteralPath $importLog)) {
                 Copy-Item -LiteralPath $importLog -Destination $failureLog
+            }
+            if ($jadxLog -and (Test-Path -LiteralPath $jadxLog)) {
+                Copy-Item -LiteralPath $jadxLog -Destination ($failureLog -replace '\.log$','-jadx.log')
             }
             Add-Content -LiteralPath $failureLog -Value "Source: $($file.Name)`r`nError: $($_.Exception.Message)" -Encoding UTF8
             Write-Warning $failures[-1]

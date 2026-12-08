@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Project,
-    [string]$OutputName = 'jadx-fresh'
+    [string]$OutputName = 'jadx-fresh',
+    [ValidateSet('quiet','progress','error','warn','info','debug')]
+    [string]$JadxLogLevel = 'debug'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +24,7 @@ try {
         $env:JADX_CONFIG_DIR = Join-Path $shortProject 'jadx-config'
         $env:JADX_CACHE_DIR = Join-Path $shortProject 'jadx-cache'
         New-Item -ItemType Directory -Force -Path $env:JADX_CONFIG_DIR,$env:JADX_CACHE_DIR | Out-Null
-        $jadxExitCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-cp',$jadx,'jadx.cli.JadxCLI','-d',(Join-Path $shortProject $OutputName),(Join-Path $shortProject 'original.apk')) -LogPath $jadxLog -Step "JADX decompile to $OutputName"
+        $jadxExitCode = Invoke-LoggedTool -FilePath 'java' -Arguments @('-cp',$jadx,'jadx.cli.JadxCLI','--log-level',$JadxLogLevel,'-d',(Join-Path $shortProject $OutputName),(Join-Path $shortProject 'original.apk')) -LogPath $jadxLog -Step "JADX decompile to $OutputName ($JadxLogLevel)" -Quiet
     }
     finally {
         $env:JADX_CONFIG_DIR = $savedConfigDir

@@ -62,7 +62,8 @@ function Invoke-LoggedTool {
         [Parameter(Mandatory)][string]$FilePath,
         [Parameter(Mandatory)][string[]]$Arguments,
         [Parameter(Mandatory)][string]$LogPath,
-        [Parameter(Mandatory)][string]$Step
+        [Parameter(Mandatory)][string]$Step,
+        [switch]$Quiet
     )
     New-Item -ItemType Directory -Force -Path (Split-Path -Path $LogPath -Parent) | Out-Null
     $header = "[$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))] $Step"
@@ -71,7 +72,12 @@ function Invoke-LoggedTool {
     $savedErrorAction = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & $FilePath @Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Host
+        if ($Quiet) {
+            & $FilePath @Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Null
+        }
+        else {
+            & $FilePath @Arguments 2>&1 | Tee-Object -FilePath $LogPath -Append | Out-Host
+        }
         $code = $LASTEXITCODE
     }
     finally { $ErrorActionPreference = $savedErrorAction }
